@@ -5,226 +5,159 @@ import { useAuth } from '../context/AuthContext'
 import LogoutButton from '../components/LogoutButton'
 
 export default function StudentDashboard() {
+  const { profile, loading: authLoading } = useAuth()
+  const [activeTab, setActiveTab] = useState('all')
+  const [content, setContent] = useState([])
+  const [loading, setLoading] = useState(true)
   const navigate = useNavigate()
-  const { profile } = useAuth()
-  const [activeTab, setActiveTab] = useState('notes')
-  const [items, setItems] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
 
-  useEffect(() => {
-    if (profile) fetchContent()
-  }, [profile, activeTab])
+  useEffect(() => { fetchContent() }, [])
 
-  useEffect(() => {
-    console.log('🔐 Auth debug:', { user: !!profile, role: profile?.role })
-  }, [profile])
+  const fetchContent = async () => {
+    setLoading(true)
+    try {
+      const grade = profile?.grade || 10
+      const subjects = profile?.subjects?.length > 0 ? profile.subjects : ['Geography']
 
- const fetchContent = async () => {
-  setLoading(true)
-  const table = activeTab === 'notes' ? 'notes' : 'assignments'
-  
-  // Safety: if profile missing or subjects empty, use defaults that match your test data
-  const grade = profile?.grade || 10
-  const subjects = profile?.subjects?.length > 0 
-    ? profile.subjects 
-    : ['Geography']  // 🔴 Default fallback — change to match your most common subject
+      const { data: notes } = await supabase
+        .from('notes')
+        .select('*')
+        .eq('grade', grade)
+        .in('subject', subjects)
+        .order('created_at', { ascending: false })
 
-  let query = supabase.from(table).select('*').eq('grade', grade)
-  query = query.in('subject', subjects)
-  
-  const { data, error } = await query.order('created_at', { ascending: false })
-  if (!error) setItems(data || [])
-  setLoading(false)
-}
-  const filtered = filter === 'all' ? items : items.filter(i => i.subject === filter)
-
-  if (!profile) return <div className="p-6">Loading profile...</div>
-
-  return (
-    <div className="max-w-5xl mx-auto p-6">
-   
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">👨‍🎓 Grade {profile.grade} Dashboard</h1>
-          <p className="text-gray-600">Subjects: {profile.subjects?.join(', ') || '—'}</p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={() => navigate('/submissions')}
-            className="px-4 py-2 bg-amber-500 text-white rounded hover:bg-amber-600 font-medium"
-          >
-            📤 Submit Assignments
-          </button>
-          <LogoutButton />
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-2 mb-6 border-b">
-        {['notes', 'assignments'].map(tab => (
-          <button
-            key={tab}
-            onClick={() => { setActiveTab(tab); setFilter('all') }}
-            className={`px-4 py-2 font-medium capitalize ${
-              activeTab === tab
-                ? 'border-b-2 border-blue-600 text-blue-600'
-                : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* Subject Filter */}
-      <div className="mb-4 flex items-center gap-2">
-        <span className="text-sm text-gray-600">Filter by subject:</span>
-        <select
-          value={filter}
-          onChange={e => setFilter(e.target.value)}
-          className="p-2 border rounded text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-        >
-          <option value="all">All Subjects</option>
-          {profile.subjects?.map(sub => (
-            <option key={sub} value={sub}>{sub}</option>
-          ))}
-        </select>
-      </div>
-
-      {/* Content Grid */}
-      {loading ? (
-        <p className="text-gray-500">Loading {activeTab}...</p>
-      ) : filtered.length === 0 ? (
-        <div className="text-center py-12 bg-gray-50 rounded-lg">
-          <p className="text-gray-500 text-lg">No {activeTab} found for your subjects.</p>
-          <p className="text-sm text-gray-400 mt-2">Ask your teacher to upload content!</p>
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {filtered.map(item => (
-            <div key={item.id} className="bg-white p-4 rounded-lg shadow border hover:shadow-md transition">
-              <div className="flex justify-between items-start">
-                <div className="flex-1">
-                  <h3 className="font-semibold text-lg">{item.title}</h3>
-                  <p className="text-sm text-gray-600">{item.subject} • Grade {item.grade}</p>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Added: {new Date(item.created_at).toLocaleDateString()}
-                  </p>
-
-                  {/* Show marks for assignments only */}
-                  {activeTab === 'assignments' && profile.id && (
-                    <MarksDisplay assignmentId={item.id} learnerId={profile.id} />
-                  )}
-                </div>
-
-                <a
-                  href={item.file_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 transition ml-3"
-                >
-                  📥 Download
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// Inline MarksDisplay (no external import required)
-function MarksDisplay({ assignmentId, learnerId }) {
-  const [mark, setMark] = useState(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let mounted = true
-    const fetchMark = async () => {
-      const { data, error } = await supabase
-        .from('marks')
-        .select('score, max_score, graded_at')
-        .eq('assignment_id', assignmentId)
-        .eq('learner_id', learnerId)
-        .single()
-
-      if (mounted && !error && data) setMark(data)
-      if (mounted) setLoading(false)
-    }
-    fetchMark()
-    return () => { mounted = false }
-  }, [assignmentId, learnerId])
-
-  if (loading) return <span className="text-xs text-gray-400">Loading...</span>
-  if (!mark) return <span className="text-xs text-amber-600 ml-1">⏳ Not graded</span>
-
-  const percentage = Math.round((mark.score / mark.max_score) * 100)
-  const color = percentage >= 70 ? 'text-green-600' : percentage >= 50 ? 'text-amber-600' : 'text-red-600'
-
-  return (
-    <div className={`text-xs font-medium mt-2 ${color}`}>
-      🏆 {mark.score}/{mark.max_score} ({percentage}%)
-      <span className="text-gray-400 ml-1">• {new Date(mark.graded_at).toLocaleDateString()}</span>
-    </div>
-  )// 📈 Progress Tracker (Shows subject avg + trend)
-function ProgressTracker() {
-  const { profile, user } = useAuth()
-  const [progress, setProgress] = useState([])
-
-  useEffect(() => {
-    if (!user || !profile?.subjects) return
-    const fetchProgress = async () => {
-      const { data } = await supabase
-        .from('marks')
-        .select('score, assignment_id')
-        .eq('learner_id', user.id)
-      
       const { data: assignments } = await supabase
         .from('assignments')
-        .select('id, subject')
-        .in('id', data?.map(m => m.assignment_id) || [])
+        .select('*')
+        .eq('grade', grade)
+        .in('subject', subjects)
+        .order('created_at', { ascending: false })
 
-      // Calculate avg per subject
-      const subjectScores = {}
-      data?.forEach(m => {
-        const subj = assignments?.find(a => a.id === m.assignment_id)?.subject
-        if (subj) {
-          if (!subjectScores[subj]) subjectScores[subj] = []
-          subjectScores[subj].push(m.score)
-        }
-      })
+      const merged = [
+        ...(notes || []).map(n => ({ ...n, type: 'note' })),
+        ...(assignments || []).map(a => ({ ...a, type: 'assignment' }))
+      ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
 
-      const result = Object.entries(subjectScores).map(([subject, scores]) => {
-        const avg = Math.round(scores.reduce((a,b) => a+b, 0) / scores.length)
-        const trend = scores.length >= 2 ? (scores[scores.length-1] >= scores[scores.length-2] ? '↑' : '↓') : '→'
-        return { subject, avg, trend }
-      })
-      setProgress(result)
+      setContent(merged)
+    } catch (err) {
+      console.error('Failed to fetch content:', err)
+    } finally {
+      setLoading(false)
     }
-    fetchProgress()
-  }, [user, profile])
+  }
 
-  if (!progress.length) return null
+  const filtered = activeTab === 'all' ? content : content.filter(c => c.type === activeTab)
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
+      </div>
+    )
+  }
 
   return (
-    <div className="mt-8 bg-white p-5 rounded-lg shadow">
-      <h2 className="text-lg font-semibold mb-3">📈 Your Progress</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {progress.map(p => (
-          <div key={p.subject} className="flex justify-between items-center p-3 bg-gray-50 rounded">
-            <span className="text-sm font-medium">{p.subject}</span>
-            <span className={`text-sm font-bold ${p.avg >= 70 ? 'text-green-600' : p.avg >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
-              {p.avg}% {p.trend}
-            </span>
+    <div className="min-h-screen bg-gray-50">
+      {/* 🟦 Modern Header */}
+      <header className="bg-white/80 backdrop-blur-md border-b sticky top-0 z-40">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-lg">
+              {profile?.full_name?.charAt(0) || 'S'}
+            </div>
+            <div>
+              <h1 className="font-bold text-gray-800">Welcome back, {profile?.full_name?.split(' ')[0] || 'Learner'}!</h1>
+              <p className="text-xs text-gray-500">Grade {profile?.grade} • {profile?.subjects?.join(', ') || 'No subjects'}</p>
+            </div>
           </div>
-        ))}
-      </div>
-    <ProgressTracker />
-    </div>
+          <LogoutButton />
+        </div>
+      </header>
 
+      <main className="max-w-6xl mx-auto px-4 py-6">
+        {/* 📊 Quick Stats */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          {[
+            { label: 'Study Notes', value: content.filter(c => c.type === 'note').length, icon: '📚', bg: 'bg-blue-50', text: 'text-blue-700' },
+            { label: 'Assignments', value: content.filter(c => c.type === 'assignment').length, icon: '', bg: 'bg-amber-50', text: 'text-amber-700' },
+            { label: 'Subjects', value: profile?.subjects?.length || 0, icon: '', bg: 'bg-purple-50', text: 'text-purple-700' },
+            { label: 'Submissions', value: '→', icon: '📤', bg: 'bg-green-50', text: 'text-green-700', action: () => navigate('/submissions') }
+          ].map((stat, i) => (
+            <button
+              key={i}
+              onClick={stat.action}
+              className={`p-4 rounded-xl ${stat.bg} hover:shadow-md transition-all active:scale-95 text-left`}
+            >
+              <span className="text-2xl">{stat.icon}</span>
+              <p className={`text-2xl font-bold mt-1 ${stat.text}`}>{stat.value}</p>
+              <p className="text-xs text-gray-500 mt-1">{stat.label}</p>
+            </button>
+          ))}
+        </div>
+
+        {/* ️ Tabs */}
+        <div className="flex gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide">
+          {['all', 'note', 'assignment'].map(tab => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`px-5 py-2.5 rounded-full text-sm font-medium capitalize transition-all whitespace-nowrap ${
+                activeTab === tab
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-200'
+                  : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+              }`}
+            >
+              {tab === 'all' ? 'All Content' : `${tab}s`}
+            </button>
+          ))}
+        </div>
+
+        {/* 📦 Content Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map(i => (
+              <div key={i} className="bg-white p-5 rounded-xl shadow-sm animate-pulse h-36"></div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="text-center py-16 bg-white rounded-2xl border-2 border-dashed border-gray-200">
+            <span className="text-4xl">📭</span>
+            <p className="text-gray-600 font-medium mt-3">No {activeTab === 'all' ? 'content' : activeTab + 's'} available yet</p>
+            <p className="text-sm text-gray-400 mt-1">Check back soon or contact your teacher.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filtered.map(item => (
+              <div key={item.id} className="bg-white rounded-xl shadow-sm hover:shadow-lg transition-all border border-gray-100 overflow-hidden group">
+                <div className="p-5">
+                  <div className="flex items-start justify-between mb-3">
+                    <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                      item.type === 'note' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
+                    }`}>
+                      {item.type === 'note' ? ' Note' : '📝 Assignment'}
+                    </span>
+                    <span className="text-xs text-gray-400 font-medium">
+                      {new Date(item.created_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}
+                    </span>
+                  </div>
+                  
+                  <h3 className="font-bold text-gray-800 mb-2 line-clamp-2 leading-snug">{item.title}</h3>
+                  <p className="text-xs text-gray-500 mb-4">{item.subject} • Grade {item.grade}</p>
+                  
+                  <a
+                    href={item.file_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full py-2.5 bg-gray-50 hover:bg-blue-600 text-gray-700 hover:text-white rounded-lg text-sm font-semibold transition-all group-hover:shadow-md"
+                  >
+                    <span>📥 View / Download</span>
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
   )
-}
 }

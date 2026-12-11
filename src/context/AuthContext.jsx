@@ -4,46 +4,72 @@ import { supabase } from '../lib/supabase'
 const AuthContext = createContext({})
 
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(null)
+  const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  // Fetch profile helper
-  const fetchProfile = async (userId) => {
+  const loadProfile = async (userId) => {
+    if (!userId) return null
     const { data } = await supabase
       .from('profiles')
       .select('id, full_name, grade, subjects, role')
       .eq('id', userId)
       .maybeSingle()
-    
-    setProfile(data || null)
-    setLoading(false) // ✅ ALWAYS stop loading after fetch
+    return data
   }
 
   useEffect(() => {
-    // 1. Check for existing session on mount (handles refresh)
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      if (session?.user) fetchProfile(session.user.id)
-      else setLoading(false) // No session → done loading
-    })
+    let mounted = true
 
-    // 2. Listen for auth changes (login/logout)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session)
-      if (session?.user) fetchProfile(session.user.id)
-      else {
+    // 1. Check session on load
+    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
+      if (!mounted) return
+      
+      // ✅ PERMANENT FIX: If token refresh fails (e.g. Supabase paused), 
+      // just clear the user and show the login page instead of a blank screen.
+      if (error) {
+        console.warn("Session refresh failed (Supabase might be waking up). Clearing stale token.")
+        setUser(null)
         setProfile(null)
-        setLoading(false)
+      } else if (session?.user) {
+        setUser(session.user)
+        const p = await loadProfile(session.user.id)
+        if (mounted) setProfile(p)
       }
+      
+      if (mounted) setLoading(false)
     })
 
-    return () => subscription.unsubscribe()
+    // 2. Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return
+      
+      if (session?.user) {
+        setUser(session.user)
+        const p = await loadProfile(session.user.id)
+        if (mounted) setProfile(p)
+      } else {
+        setUser(null)
+        setProfile(null)
+      }
+      
+      if (mounted) setLoading(false)
+    })
+
+    return () => { mounted = false; subscription.unsubscribe() }
   }, [])
 
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    )
+  }
+
   return (
-    <AuthContext.Provider value={{ user: session?.user || null, profile, loading }}>
-      {!loading && children}
+    <AuthContext.Provider value={{ user, profile, loading }}>
+      {children}
     </AuthContext.Provider>
   )
 }

@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 export default function ProtectedRoute({ requiredRole }) {
   const { user, profile, loading } = useAuth()
 
-  // 1️⃣ STILL LOADING? Show spinner. NEVER redirect while loading.
+  // 1️⃣ Show spinner while checking auth (prevents "nothing happens")
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -13,12 +13,12 @@ export default function ProtectedRoute({ requiredRole }) {
     )
   }
 
-  // 2️⃣ NO SESSION? → Login
+  // 2️⃣ Redirect to login if not logged in
   if (!user) return <Navigate to="/login" replace />
 
-  // 3️⃣ PROFILE MISSING OR WRONG ROLE? → Login
+  // 3️⃣ Redirect to login if role doesn't match
   if (!profile || profile.role !== requiredRole) return <Navigate to="/login" replace />
 
-  // 4️⃣ ALL GOOD → Render dashboard
+  // 4️⃣ Render dashboard
   return <Outlet />
 }
