@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-<<<<<<< HEAD
 import DashboardLayout from '../components/DashboardLayout'
 import { 
   BookOpen, 
@@ -14,9 +13,6 @@ import {
   Calendar,
   Search
 } from 'lucide-react'
-=======
-import LogoutButton from '../components/LogoutBtn'
->>>>>>> a15bc1c88d0089c5bb8e4d539ec0601167e8b267
 
 export default function StudentDashboard() {
   const { profile, loading: authLoading } = useAuth()
