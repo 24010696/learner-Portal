@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-import LogoutButton from '../components/LogoutButton'
+import LogoutButton from '../components/LogoutBtn'
 
 export default function StudentDashboard() {
   const { profile, loading: authLoading } = useAuth()
