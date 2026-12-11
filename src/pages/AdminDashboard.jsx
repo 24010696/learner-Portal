@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-import LogoutButton from '../components/LogoutButton'
+import LogoutButton from '../components/LogoutBtn'
 
 const SUBJECTS = ['Mathematics (Pure)', 'Mathematics (Lit)', 'Physics', 'Geography']
 const GRADES = [10, 11, 12]
