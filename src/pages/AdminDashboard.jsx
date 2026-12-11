@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
+<<<<<<< HEAD
 import DashboardLayout from '../components/DashboardLayout'
 import { 
   Users, BookOpen, BarChart3, Upload, Trash2, Eye, 
   CheckCircle, Wrench, AlertCircle, FileText, ClipboardList,
   GraduationCap, Send
 } from 'lucide-react'
+=======
+import LogoutButton from '../components/LogoutBtn'
+>>>>>>> a15bc1c88d0089c5bb8e4d539ec0601167e8b267
 
 const SUBJECTS = ['Mathematics (Pure)', 'Mathematics (Lit)', 'Physics', 'Geography']
 const GRADES = [10, 11, 12]
