@@ -1,39 +1,57 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { useAuth } from '../context/AuthContext'
 
 export default function Login() {
-  const { user, profile, loading } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [btnLoading, setBtnLoading] = useState(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
 
-  useEffect(() => {
-    if (user && profile && !loading) {
-      navigate(profile.role === 'admin' ? '/admin' : '/student', { replace: true })
-    }
-  }, [user, profile, loading, navigate])
-
   const handleLogin = async (e) => {
     e.preventDefault()
     setError('')
     setBtnLoading(true)
+    console.log('🟢 STEP 1: Button clicked, starting login...')
 
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    setBtnLoading(false)
+    try {
+      // 1. Sign in
+      console.log('🟡 STEP 2: Asking Supabase to log in...')
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ 
+        email, 
+        password 
+      })
 
-    if (error) setError(error.message)
-  }
+      if (authError) {
+        console.error('🔴 STEP 3 ERROR:', authError.message)
+        throw authError
+      }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
-      </div>
-    )
+      console.log('🟢 STEP 3: Supabase login successful! User:', authData.user.email)
+
+      // 2. Fetch role
+      console.log('🟡 STEP 4: Fetching user profile from database...')
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', authData.user.id)
+        .maybeSingle()
+
+      const role = profile?.role || 'student'
+      console.log('🟢 STEP 5: Profile fetched. Role is:', role)
+
+      // 3. Redirect
+      console.log('🟢 STEP 6: Redirecting to /' + role)
+      navigate(role === 'admin' ? '/admin' : '/student', { replace: true })
+
+    } catch (err) {
+      console.error('🔴 FINAL ERROR:', err)
+      setError(err.message || 'Login failed.')
+    } finally {
+      setBtnLoading(false)
+      console.log('⚪ STEP 7: Button loading turned off.')
+    }
   }
 
   return (

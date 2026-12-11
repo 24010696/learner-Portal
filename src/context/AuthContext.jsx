@@ -10,37 +10,60 @@ export function AuthProvider({ children }) {
 
   const loadProfile = async (userId) => {
     if (!userId) return null
-    const { data } = await supabase
-      .from('profiles')
-      .select('id, full_name, grade, subjects, role')
-      .eq('id', userId)
-      .maybeSingle()
-    return data
+    try {
+      const { data } = await supabase
+        .from('profiles')
+        .select('id, full_name, grade, subjects, role')
+        .eq('id', userId)
+        .maybeSingle()
+      return data
+    } catch (err) {
+      console.error('Profile fetch error:', err)
+      return null
+    }
   }
 
   useEffect(() => {
     let mounted = true
+    let timeoutId
 
-    // 1. Check session on load
-    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
-      if (!mounted) return
-      
-      // ✅ PERMANENT FIX: If token refresh fails (e.g. Supabase paused), 
-      // just clear the user and show the login page instead of a blank screen.
-      if (error) {
-        console.warn("Session refresh failed (Supabase might be waking up). Clearing stale token.")
+    // 🛡️ SAFETY NET: Force loading to false after 3 seconds to prevent infinite spinner
+    timeoutId = setTimeout(() => {
+      if (mounted) setLoading(false)
+    }, 3000)
+
+    const initAuth = async () => {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession()
+        
+        if (!mounted) return
+        
+        if (error) {
+          console.warn("Session error:", error.message)
+          setUser(null)
+          setProfile(null)
+        } else if (session?.user) {
+          setUser(session.user)
+          const p = await loadProfile(session.user.id)
+          if (mounted) setProfile(p)
+        } else {
+          setUser(null)
+          setProfile(null)
+        }
+      } catch (err) {
+        console.error("Auth init failed:", err)
         setUser(null)
         setProfile(null)
-      } else if (session?.user) {
-        setUser(session.user)
-        const p = await loadProfile(session.user.id)
-        if (mounted) setProfile(p)
+      } finally {
+        if (mounted) {
+          setLoading(false)
+          clearTimeout(timeoutId)
+        }
       }
-      
-      if (mounted) setLoading(false)
-    })
+    }
 
-    // 2. Listen for auth changes
+    initAuth()
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return
       
@@ -56,13 +79,20 @@ export function AuthProvider({ children }) {
       if (mounted) setLoading(false)
     })
 
-    return () => { mounted = false; subscription.unsubscribe() }
+    return () => { 
+      mounted = false
+      clearTimeout(timeoutId)
+      subscription.unsubscribe() 
+    }
   }, [])
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+        <div className="flex flex-col items-center gap-4">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+          <p className="text-gray-500 text-sm animate-pulse">Loading...</p>
+        </div>
       </div>
     )
   }
