@@ -3,15 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { 
-  LayoutDashboard, 
-  BookOpen, 
-  FileText, 
-  LogOut, 
-  Menu, 
-  X, 
-  GraduationCap,
-  Users,
-  BarChart3
+  LayoutDashboard, BookOpen, FileText, LogOut, Menu, X, 
+  GraduationCap, Users, BarChart3, Settings, Send
 } from 'lucide-react'
 
 export default function DashboardLayout({ children }) {
@@ -25,23 +18,24 @@ export default function DashboardLayout({ children }) {
     navigate('/login', { replace: true })
   }
 
-  // Define menu items based on role
+  // Menu items based on role
   const menuItems = profile?.role === 'admin' 
     ? [
         { name: 'Dashboard', path: '/admin', icon: LayoutDashboard },
-        { name: 'Manage Content', path: '/admin', icon: BookOpen }, // Adjust if you have a specific route
-        { name: 'Analytics', path: '/admin', icon: BarChart3 },
+        { name: 'Submissions', path: '/submissions', icon: Send },
+        { name: 'Settings', path: '/settings', icon: Settings },
       ]
     : [
         { name: 'My Dashboard', path: '/student', icon: LayoutDashboard },
         { name: 'Submissions', path: '/submissions', icon: FileText },
+        { name: 'Settings', path: '/settings', icon: Settings },
       ]
 
   const isActive = (path) => location.pathname === path
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
-      {/* 🟦 Desktop Sidebar */}
+      {/* Desktop Sidebar */}
       <aside className="hidden md:flex flex-col w-64 bg-white border-r border-gray-200 fixed h-full">
         <div className="p-6 flex items-center gap-3 border-b border-gray-100">
           <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
@@ -93,7 +87,7 @@ export default function DashboardLayout({ children }) {
         </div>
       </aside>
 
-      {/* 📱 Mobile Header & Menu */}
+      {/* Mobile Header */}
       <div className="md:hidden fixed top-0 left-0 right-0 bg-white border-b border-gray-200 z-50 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
@@ -109,7 +103,7 @@ export default function DashboardLayout({ children }) {
         </button>
       </div>
 
-      {/* Mobile Menu Dropdown */}
+      {/* Mobile Menu */}
       {isMobileMenuOpen && (
         <div className="md:hidden fixed inset-0 top-14 bg-white z-40 p-4 space-y-2 border-b border-gray-200">
           {menuItems.map((item) => {
@@ -138,7 +132,7 @@ export default function DashboardLayout({ children }) {
         </div>
       )}
 
-      {/* 📄 Main Content Area */}
+      {/* Main Content */}
       <main className="flex-1 md:ml-64 pt-16 md:pt-0">
         <div className="max-w-7xl mx-auto p-4 md:p-8">
           {children}

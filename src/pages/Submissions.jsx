@@ -1,158 +1,205 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-import LogoutButton from '../components/LogoutBtn'
+import DashboardLayout from '../components/DashboardLayout'
+import toast from 'react-hot-toast'
+import { 
+  Upload, FileText, CheckCircle, Clock, AlertCircle, Eye, Loader2
+} from 'lucide-react'
 
 export default function Submissions() {
   const { user, profile } = useAuth()
   const [assignments, setAssignments] = useState([])
-  const [submissions, setSubmissions] = useState([])
-  const [uploading, setUploading] = useState(null)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const [mySubmissions, setMySubmissions] = useState([])
   const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [selectedAssignment, setSelectedAssignment] = useState(null)
+  const [file, setFile] = useState(null)
 
-  useEffect(() => { if (profile) fetchData() }, [profile])
+  useEffect(() => { fetchData() }, [])
 
   const fetchData = async () => {
     setLoading(true)
-    const { data: assigs } = await supabase
-      .from('assignments')
-      .select('*')
-      .eq('grade', profile.grade)
-      .in('subject', profile.subjects?.length > 0 ? profile.subjects : ['Geography'])
-      .order('created_at', { ascending: false })
-
-    const { data: subs } = await supabase
-      .from('submissions')
-      .select('*')
-      .eq('learner_id', user.id)
-
-    setAssignments(assigs || [])
-    setSubmissions(subs || [])
-    setLoading(false)
-  }
-
-  const handleUpload = async (assignmentId, file) => {
-    if (!file || file.type !== 'application/pdf') return setError('PDF only.')
-    setUploading(assignmentId)
-    setError(''); setSuccess('')
-
     try {
-      const cleanName = file.name.replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '')
-      const path = `${user.id}/${assignmentId}_${Date.now()}_${cleanName}`
+      const grade = profile?.grade || 10
+      const subjects = profile?.subjects?.length > 0 ? profile.subjects : ['Geography']
 
-      const { error: uploadErr } = await supabase.storage.from('submissions').upload(path, file)
-      if (uploadErr) throw uploadErr
+      // Fetch assignments
+      const { data: assignmentsData } = await supabase
+        .from('assignments')
+        .select('*')
+        .eq('grade', grade)
+        .in('subject', subjects)
+        .order('due_date', { ascending: true })
 
-      const { data: { publicUrl } } = supabase.storage.from('submissions').getPublicUrl(path)
+      setAssignments(assignmentsData || [])
 
-      await supabase.from('submissions').upsert({
-        learner_id: user.id,
-        assignment_id: assignmentId,
-        file_url: publicUrl,
-        submitted_at: new Date().toISOString()
-      }, { onConflict: 'learner_id,assignment_id' })
+      // Fetch my submissions
+      const { data: subsData } = await supabase
+        .from('submissions')
+        .select('*')
+        .eq('learner_id', user.id)
+        .order('submitted_at', { ascending: false })
 
-      setSuccess('✅ Uploaded!')
-      fetchData()
+      setMySubmissions(subsData || [])
     } catch (err) {
-      setError(err.message || 'Upload failed.')
+      console.error('Failed to fetch data:', err)
     } finally {
-      setUploading(null)
+      setLoading(false)
     }
   }
 
-  if (loading) return <div className="p-8 text-center">Loading assignments...</div>
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!file) return toast.error('Please select a PDF file.')
+    if (!selectedAssignment) return toast.error('Please select an assignment.')
+
+    setUploading(true)
+    const loadingToast = toast.loading('Uploading submission...')
+
+    try {
+      const cleanName = file.name.replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '')
+      const filePath = `submissions/${user.id}/${selectedAssignment.id}/${Date.now()}_${cleanName}`
+      
+      const { error: uploadErr } = await supabase.storage
+        .from('content')
+        .upload(filePath, file, { upsert: false })
+
+      if (uploadErr) throw uploadErr
+
+      const { data: { publicUrl } } = supabase.storage.from('content').getPublicUrl(filePath)
+
+      const { error: dbErr } = await supabase.from('submissions').insert({
+        learner_id: user.id,
+        assignment_id: selectedAssignment.id,
+        file_url: publicUrl,
+        submitted_at: new Date().toISOString()
+      })
+
+      if (dbErr) throw dbErr
+
+      toast.success('Submission uploaded successfully!', { id: loadingToast })
+      setFile(null)
+      setSelectedAssignment(null)
+      e.target.reset()
+      fetchData()
+    } catch (err) {
+      toast.error(err.message || 'Upload failed', { id: loadingToast })
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  // Check if assignment already submitted
+  const hasSubmitted = (assignmentId) => {
+    return mySubmissions.some(sub => sub.assignment_id === assignmentId)
+  }
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="p-8 text-center text-gray-500">Loading submissions...</div>
+      </DashboardLayout>
+    )
+  }
 
   return (
-    <div className="max-w-4xl mx-auto p-6">
-     
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">📝 My Assignments</h1>
-        <LogoutButton />
+    <DashboardLayout>
+      <div className="mb-8">
+        <h1 className="text-2xl font-bold text-gray-900">My Submissions</h1>
+        <p className="text-gray-500 mt-1">Upload your assignments and track your submission history.</p>
       </div>
 
-      {error && <p className="mb-4 text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
-      {success && <p className="mb-4 text-sm text-green-600 bg-green-50 p-2 rounded">{success}</p>}
-
-      {assignments.length === 0 ? (
-        <div className="text-center py-12 bg-gray-50 rounded-lg">
-          <p className="text-gray-500 text-lg">No assignments available for your subjects.</p>
+      {/* 📤 Upload New Submission */}
+      <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm mb-8">
+        <div className="flex items-center gap-2 mb-4">
+          <Upload className="w-5 h-5 text-blue-600" />
+          <h2 className="text-lg font-semibold text-gray-900">Submit Assignment</h2>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {assignments.map(ass => {
-            const submitted = submissions.find(s => s.assignment_id === ass.id)
-            const now = new Date()
-            const due = ass.due_date ? new Date(ass.due_date) : null
-            const submittedAt = submitted?.submitted_at ? new Date(submitted.submitted_at) : null
 
-            // Determine status badge
-            let statusBadge, statusText
-            if (submitted) {
-              if (due && submittedAt > due) {
-                statusBadge = 'bg-amber-100 text-amber-800'
-                statusText = '⚠️ Late'
-              } else {
-                statusBadge = 'bg-green-100 text-green-800'
-                statusText = '✅ Submitted'
-              }
-            } else {
-              if (due && now > due) {
-                statusBadge = 'bg-red-100 text-red-800'
-                statusText = '❌ Missing'
-              } else {
-                statusBadge = 'bg-gray-100 text-gray-800'
-                statusText = '⏳ Open'
-              }
-            }
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Select Assignment</label>
+            <select
+              required
+              value={selectedAssignment?.id || ''}
+              onChange={e => {
+                const assignment = assignments.find(a => a.id === e.target.value)
+                setSelectedAssignment(assignment)
+              }}
+              className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+            >
+              <option value="">Choose an assignment...</option>
+              {assignments.filter(a => !hasSubmitted(a.id)).map(a => (
+                <option key={a.id} value={a.id}>
+                  {a.title} ({a.subject}) {a.due_date ? `- Due: ${new Date(a.due_date).toLocaleDateString()}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
 
-            return (
-              <div key={ass.id} className="bg-white p-4 rounded-lg shadow border">
-                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
-                  <div>
-                    <h3 className="font-semibold text-lg">{ass.title}</h3>
-                    <p className="text-sm text-gray-600">{ass.subject} • Grade {ass.grade}</p>
-                    {due && <p className="text-xs text-gray-500 mt-1">📅 Due: {due.toLocaleDateString()}</p>}
-                  </div>
-                  
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                    <span className={`px-3 py-1 text-sm rounded font-medium ${statusBadge}`}>
-                      {statusText}
-                    </span>
-                    
-                    {submitted && (
-                      <a href={submitted.file_url} target="_blank" className="text-sm text-blue-600 hover:underline">
-                        🔗 View
-                      </a>
-                    )}
-                    
-                    {!submitted && (
-                      <label className="cursor-pointer">
-                        <input 
-                          type="file" 
-                          accept=".pdf" 
-                          className="hidden" 
-                          onChange={e => handleUpload(ass.id, e.target.files[0])} 
-                          disabled={uploading === ass.id} 
-                        />
-                        <span className={`inline-block px-4 py-2 text-sm rounded font-medium transition ${
-                          uploading === ass.id 
-                            ? 'bg-gray-300 cursor-not-allowed' 
-                            : 'bg-blue-600 text-white hover:bg-blue-700'
-                        }`}>
-                          {uploading === ass.id ? 'Uploading...' : '📤 Submit PDF'}
-                        </span>
-                      </label>
-                    )}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Upload PDF</label>
+            <input
+              type="file"
+              accept=".pdf"
+              required
+              onChange={e => setFile(e.target.files[0])}
+              className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={uploading}
+            className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50 transition flex items-center gap-2"
+          >
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+            {uploading ? 'Uploading...' : 'Submit Assignment'}
+          </button>
+        </form>
+      </div>
+
+      {/* 📋 Submission History */}
+      <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+        <div className="p-6 border-b border-gray-100">
+          <h2 className="text-lg font-semibold text-gray-900">Submission History</h2>
+        </div>
+
+        {mySubmissions.length === 0 ? (
+          <div className="p-8 text-center text-gray-500">
+            <FileText className="w-12 h-12 mx-auto text-gray-300 mb-2" />
+            <p>No submissions yet. Upload your first assignment above!</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-100">
+            {mySubmissions.map(sub => {
+              const assignment = assignments.find(a => a.id === sub.assignment_id)
+              return (
+                <div key={sub.id} className="p-4 hover:bg-gray-50 transition-colors">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1">
+                      <p className="font-medium text-gray-900">{assignment?.title || 'Unknown Assignment'}</p>
+                      <p className="text-sm text-gray-500 mt-0.5">{assignment?.subject} • Grade {assignment?.grade}</p>
+                      <p className="text-xs text-gray-400 mt-1">
+                        Submitted: {new Date(sub.submitted_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <a
+                      href={sub.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </a>
                   </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </DashboardLayout>
   )
 }
